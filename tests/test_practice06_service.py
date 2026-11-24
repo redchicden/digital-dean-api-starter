@@ -52,7 +52,7 @@ def test_service_scopes_courses_and_preserves_historical_grades(p06_seed, tmp_pa
 def test_service_grade_author_and_assignment_checks(p06_seed, tmp_path):
     path, ids = _isolated_seed(p06_seed, tmp_path)
     service = DeanService(path)
-    # A teacher can see only their own grades, even when several teachers share a course.
+    # Викладач бачить лише власні оцінки, навіть коли курс має кількох викладачів.
     own = service.list_grades(ids["teacher_a"], 11, 100, 0)
     assert len(own) == 1 and own[0].teacher_id == ids["teacher_a"]
     with pytest.raises(NotFound):
@@ -60,7 +60,7 @@ def test_service_grade_author_and_assignment_checks(p06_seed, tmp_path):
     service.remove_teacher(ids["manager"], 11, ids["teacher_a"])
     with pytest.raises(NotFound):
         service.list_grades(ids["teacher_a"], 11, 100, 0)
-    # Removing the assignment never removes its historic grade.
+    # Зняття призначення не видаляє історичну оцінку.
     with open_database(path) as con:
         assert con.execute("SELECT count(*) FROM grade WHERE teacher_id=? AND course_id=11",
                            (ids["teacher_a"],)).fetchone()[0] == 1

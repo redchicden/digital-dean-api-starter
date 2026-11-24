@@ -129,9 +129,10 @@ def test_new_route_reads_valid_report(tmp_path, monkeypatch):
     assert len(body["results"]) == 56 and len(body["checks"]) == 42
 
 
-def test_route_connected_to_same_existing_application():
+def test_hash_experiment_route_is_not_connected_to_practice06_application():
     from app.main import app
-    assert PATH in TestClient(app).get("/openapi.json").json()["paths"]
+    assert PATH not in TestClient(app).get("/openapi.json").json()["paths"]
+    assert TestClient(app).get(PATH).status_code == 404
 
 # TODO Add tests of YOUR variant, missing matrix rows, timezone and raw/JSON
 # consistency, finite measurements, no benchmark import/call in the HTTP route,

@@ -1,289 +1,131 @@
+"""Криптографічна регресія без реєстрації експериментальних HTTP-маршрутів."""
+from dataclasses import replace
+import json
+from pathlib import Path
+from uuid import uuid4
 
-def test_note_api_and_internal_storage():
-    from uuid import UUID, uuid4
-    from fastapi.testclient import TestClient
-    from app.main import app
-    from app.repositories.secure_note_repository import repository
+import pytest
+from fastapi.testclient import TestClient
 
-    with TestClient(app) as client:
-        student = client.post(
-            "/api/v1/students",
-            json={
-                "full_name": "Test Student",
-                "email": f"test_{uuid4().hex}@example.com",
-                "group_code": "KH-31",
-                "study_program": "Cybersecurity",
-            },
-        )
-
-        assert student.status_code == 201
-        student_id = student.json()["id"]
-
-        original = "Secret student note"
-
-        created = client.post(
-            f"/api/v1/students/{student_id}/secure-notes",
-            json={"text": original},
-        )
-
-        assert created.status_code == 201
-        assert "text" not in created.json()
-        assert "key" not in created.json()
-
-        note_id = created.json()["id"]
-
-        stored = repository.get(
-            UUID(student_id),
-            UUID(note_id),
-        )
-
-        assert len(stored.nonce) == 12
-        assert len(stored.tag) == 16
-        assert stored.ciphertext != original.encode("utf-8")
-        assert stored.key_id == app.state.process_key.key_id
-
-        response = client.get(
-            f"/api/v1/students/{student_id}/secure-notes/{note_id}"
-        )
-
-        assert response.status_code == 200
-        assert response.json()["text"] == original
-        assert response.json()["id"] == note_id
-        assert response.json()["student_id"] == student_id
+from app.api import crypto_lab
+from app.main import app
+from app.repositories.secure_note_repository import EncryptedNote, SecureNoteRepository
+from app.security.adapters import CiphertextError, open_bytes, seal_bytes
+from app.security.context import note_aad
+from app.security.keys import create_process_key
 
 
-def test_damaged_note_is_rejected_without_plaintext(monkeypatch):
-    from dataclasses import replace
-    from uuid import UUID, uuid4
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-    from app.repositories.secure_note_repository import repository
-
-    with TestClient(app) as client:
-        student = client.post(
-            "/api/v1/students",
-            json={
-                "full_name": "Test Student",
-                "email": f"damage_{uuid4().hex}@example.com",
-                "group_code": "KH-31",
-                "study_program": "Cybersecurity",
-            },
-        )
-        assert student.status_code == 201
-        sid = student.json()["id"]
-
-        secret = "Confidential student information"
-
-        created = client.post(
-            f"/api/v1/students/{sid}/secure-notes",
-            json={"text": secret},
-        )
-        assert created.status_code == 201
-
-        nid = created.json()["id"]
-        stored = repository.get(UUID(sid), UUID(nid))
-
-        damaged_tag = bytes([stored.tag[0] ^ 1]) + stored.tag[1:]
-
-        monkeypatch.setitem(
-            repository._items,
-            UUID(nid),
-            replace(stored, tag=damaged_tag),
-        )
-
-        response = client.get(
-            f"/api/v1/students/{sid}/secure-notes/{nid}"
-        )
-
-        assert response.status_code == 500
-        assert response.json() == {
-            "detail": "Protected note unavailable"
-        }
-        assert secret not in response.text
+def _seal_note(key_state, repository, student_id, note_id, text, nonce=None):
+    nonce = key_state.nonces.next() if nonce is None else nonce
+    algorithm = "AES-256-GCM"
+    aad = note_aad(student_id, note_id, algorithm, key_state.key_id)
+    ciphertext, tag = seal_bytes(
+        "cryptography", algorithm, key_state.key, nonce, text.encode("utf-8"), aad
+    )
+    note = EncryptedNote(
+        version=1,
+        student_id=student_id,
+        note_id=note_id,
+        algorithm=algorithm,
+        backend="cryptography",
+        key_id=key_state.key_id,
+        nonce=nonce,
+        ciphertext=ciphertext,
+        tag=tag,
+    )
+    repository.add(note)
+    return note
 
 
-
-def test_nonce_limit_rejects_only_new_writes(monkeypatch):
-    from uuid import uuid4
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-    from app.security.keys import create_process_key
-    from app.repositories.secure_note_repository import repository
-
-    repository.clear()
-    monkeypatch.setattr(
-        app.state, "process_key", create_process_key(limit=2)
+def _open_note(key_state, note):
+    aad = note_aad(note.student_id, note.note_id, note.algorithm, note.key_id)
+    return open_bytes(
+        note.backend, note.algorithm, key_state.key, note.nonce,
+        note.ciphertext, note.tag, aad,
     )
 
-    try:
-        with TestClient(app) as client:
-            student = client.post(
-                "/api/v1/students",
-                json={
-                    "full_name": "Test Student",
-                    "email": f"limit_{uuid4().hex}@example.com",
-                    "group_code": "KH-31",
-                    "study_program": "Cybersecurity",
-                },
-            )
-            assert student.status_code == 201
-            sid = student.json()["id"]
 
-            note_ids = []
-
-            for i in range(2):
-                response = client.post(
-                    f"/api/v1/students/{sid}/secure-notes",
-                    json={"text": f"Secret note {i}"},
-                )
-                assert response.status_code == 201
-                note_ids.append(response.json()["id"])
-
-            third = client.post(
-                f"/api/v1/students/{sid}/secure-notes",
-                json={"text": "Third note"},
-            )
-
-            assert third.status_code == 503
-            assert third.json() == {
-                "detail": "Protected note unavailable"
-            }
-
-            for i, nid in enumerate(note_ids):
-                response = client.get(
-                    f"/api/v1/students/{sid}/secure-notes/{nid}"
-                )
-                assert response.status_code == 200
-                assert response.json()["text"] == f"Secret note {i}"
-
-    finally:
-        repository.clear()
+def test_old_student_and_experimental_routes_are_absent():
+    paths = app.openapi()["paths"]
+    assert "/api/v1/students" not in paths
+    assert "/api/v1/lab/crypto/benchmark-results" not in paths
+    with TestClient(app) as client:
+        assert client.get("/api/v1/students").status_code == 404
+        assert client.get("/api/v1/lab/crypto/benchmark-results").status_code == 404
 
 
-def test_benchmark_report_reader(tmp_path, monkeypatch):
-    import json
-    from pathlib import Path
-    from fastapi.testclient import TestClient
+def test_authenticated_envelope_round_trip_keeps_plaintext_out_of_storage():
+    key_state = create_process_key()
+    repository = SecureNoteRepository()
+    student_id, note_id = uuid4(), uuid4()
+    plaintext = "Confidential student information"
+    stored = _seal_note(key_state, repository, student_id, note_id, plaintext)
 
-    from app.main import app
-    from app.api import crypto_lab
+    assert len(stored.nonce) == 12 and len(stored.tag) == 16
+    assert stored.ciphertext != plaintext.encode("utf-8")
+    assert plaintext.encode("utf-8") not in stored.ciphertext
+    assert repository.get(student_id, note_id) == stored
+    assert _open_note(key_state, stored).decode("utf-8") == plaintext
 
+
+def test_authentication_rejects_tampering_and_changed_context():
+    key_state = create_process_key()
+    repository = SecureNoteRepository()
+    note = _seal_note(key_state, repository, uuid4(), uuid4(), "Secret note")
+    changed_tag = replace(note, tag=bytes([note.tag[0] ^ 1]) + note.tag[1:])
+
+    with pytest.raises(CiphertextError):
+        _open_note(key_state, changed_tag)
+    changed_context = note_aad(uuid4(), note.note_id, note.algorithm, note.key_id)
+    with pytest.raises(CiphertextError):
+        open_bytes(note.backend, note.algorithm, key_state.key, note.nonce,
+                   note.ciphertext, note.tag, changed_context)
+
+
+def test_resealing_uses_a_new_nonce_and_preserves_envelope_identity():
+    key_state = create_process_key()
+    repository = SecureNoteRepository()
+    student_id, note_id = uuid4(), uuid4()
+    before = _seal_note(key_state, repository, student_id, note_id, "Old secret")
+
+    # Оновлення створює новий шифротекст і не повторно використовує nonce.
+    nonce = key_state.nonces.next()
+    algorithm = before.algorithm
+    aad = note_aad(student_id, note_id, algorithm, key_state.key_id)
+    ciphertext, tag = seal_bytes(
+        before.backend, algorithm, key_state.key, nonce, b"New secret", aad
+    )
+    updated = replace(before, nonce=nonce, ciphertext=ciphertext, tag=tag)
+    repository.update(updated)
+
+    assert updated.nonce != before.nonce
+    assert updated.key_id == before.key_id
+    assert updated.student_id == before.student_id and updated.note_id == before.note_id
+    assert _open_note(key_state, repository.get(student_id, note_id)) == b"New secret"
+
+
+def test_nonce_limit_blocks_only_additional_encryption():
+    key_state = create_process_key(limit=2)
+    first, second = key_state.nonces.next(), key_state.nonces.next()
+    assert first != second
+    with pytest.raises(RuntimeError):
+        key_state.nonces.next()
+
+
+def test_benchmark_report_reader_remains_available_without_http_route(tmp_path, monkeypatch):
     source = Path("results/practice-02/report.json")
-
-    report = json.loads(
-        source.read_text(encoding="utf-8")
-    )
-
+    report = json.loads(source.read_text(encoding="utf-8"))
     test_file = tmp_path / "report.json"
+    test_file.write_text(json.dumps(report), encoding="utf-8")
+    assert len(crypto_lab.load_benchmark_report(test_file)["results"]) == 36
 
-    test_file.write_text(
-        json.dumps(report),
-        encoding="utf-8",
-    )
-
-    monkeypatch.setattr(
-        crypto_lab,
-        "REPORT_PATH",
-        test_file,
-    )
-
-    url = "/api/v1/lab/crypto/benchmark-results"
-
-    with TestClient(app) as client:
-        response = client.get(url)
-
-        assert response.status_code == 200
-        assert response.json()["schema_version"] == 1
-        assert len(response.json()["results"]) == 36
-
-        # Missing report must return 404.
-        test_file.unlink()
-
-        missing = client.get(url)
-
-        assert missing.status_code == 404
-        assert missing.json() == {
-            "detail": "Benchmark results unavailable"
-        }
-
-        # Invalid report must return 500.
-        test_file.write_text(
-            '{"schema_version":1,"results":[]}',
-            encoding="utf-8",
-        )
-
-        damaged = client.get(url)
-
-        assert damaged.status_code == 500
-        assert damaged.json() == {
-            "detail": "Benchmark results unavailable"
-        }
-
-        # Invalid JSON must also return 500.
-        test_file.write_text(
-            '{"broken":',
-            encoding="utf-8",
-        )
-
-        invalid_json = client.get(url)
-
-        assert invalid_json.status_code == 500
-
-def test_patch_secure_note_variant_8():
-    from uuid import UUID, uuid4
-    from fastapi.testclient import TestClient
-    from app.main import app
-    from app.repositories.secure_note_repository import repository
-
-    with TestClient(app) as client:
-        student = client.post(
-            "/api/v1/students",
-            json={
-                "full_name": "Test Student",
-                "email": f"patch_{uuid4().hex}@example.com",
-                "group_code": "KH-31",
-                "study_program": "Cybersecurity",
-            },
-        )
-        assert student.status_code == 201
-        sid = student.json()["id"]
-
-        created = client.post(
-            f"/api/v1/students/{sid}/secure-notes",
-            json={"text": "Original secret"},
-        )
-        assert created.status_code == 201
-        nid = created.json()["id"]
-
-        before = repository.get(UUID(sid), UUID(nid))
-
-        updated = client.patch(
-            f"/api/v1/students/{sid}/secure-notes/{nid}",
-            json={"text": "Updated secret"},
-        )
-
-        assert updated.status_code == 200
-        assert updated.json()["text"] == "Updated secret"
-        assert updated.json()["id"] == nid
-        assert updated.json()["student_id"] == sid
-
-        after = repository.get(UUID(sid), UUID(nid))
-
-        assert before.nonce != after.nonce
-        assert before.key_id == after.key_id
-
-        response = client.get(
-            f"/api/v1/students/{sid}/secure-notes/{nid}"
-        )
-        assert response.status_code == 200
-        assert response.json()["text"] == "Updated secret"
-
-        invalid = client.patch(
-            f"/api/v1/students/{sid}/secure-notes/{nid}",
-            json={"text": "Test", "is_admin": True},
-        )
-        assert invalid.status_code == 422
-
-# TODO: регресійні тести всіх маршрутів роботи 1 і тест свого варіанта роботи 2.
+    monkeypatch.setattr(crypto_lab, "REPORT_PATH", test_file)
+    test_file.unlink()
+    with pytest.raises(FileNotFoundError):
+        crypto_lab.load_benchmark_report(test_file)
+    test_file.write_text('{"schema_version":1,"results":[]}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        crypto_lab.load_benchmark_report(test_file)
+    test_file.write_text('{"broken":', encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        crypto_lab.load_benchmark_report(test_file)

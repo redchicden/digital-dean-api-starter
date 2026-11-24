@@ -29,26 +29,28 @@ def test_invalid_report_reader(tmp_path, monkeypatch, raw):
     assert error.value.detail == "benchmark report invalid"
 
 
-def test_route_registered():
+def test_experimental_route_is_not_registered_in_practice06():
     paths = app.openapi()["paths"]
-    assert ROUTE in paths
-    assert "get" in paths[ROUTE]
+    assert ROUTE not in paths
+    assert TestClient(app).get(ROUTE).status_code == 404
 
 
-def test_api_missing_report(tmp_path, monkeypatch):
+def test_missing_report_reader_error(tmp_path, monkeypatch):
     monkeypatch.setattr(lab, "REPORT_PATH", tmp_path / "absent.json")
-    response = TestClient(app).get(ROUTE)
-    assert response.status_code == 404
-    assert response.json() == {"detail": "benchmark report not found"}
+    with pytest.raises(HTTPException) as error:
+        lab.load_report()
+    assert error.value.status_code == 404
+    assert error.value.detail == "benchmark report not found"
 
 
-def test_api_invalid_report(tmp_path, monkeypatch):
+def test_invalid_report_reader_error(tmp_path, monkeypatch):
     path = tmp_path / "bad.json"
     path.write_bytes(b"not json")
     monkeypatch.setattr(lab, "REPORT_PATH", path)
-    response = TestClient(app).get(ROUTE)
-    assert response.status_code == 500
-    assert response.json() == {"detail": "benchmark report invalid"}
+    with pytest.raises(HTTPException) as error:
+        lab.load_report()
+    assert error.value.status_code == 500
+    assert error.value.detail == "benchmark report invalid"
 
 
 @pytest.mark.parametrize("value", [True, 5.0, "5"])
