@@ -1,4 +1,4 @@
-"""Direct service checks that do not require the later app/main integration stage."""
+"""Прямі перевірки сервісу до підключення API-маршрутів у app/main.py."""
 import sqlite3
 
 import pytest

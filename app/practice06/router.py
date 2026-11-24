@@ -1,4 +1,4 @@
-"""Provided HTTP adapter. Implement tokens, policy and transactional service logic."""
+"""HTTP-адаптер ПР6 для автентифікації та захищених операцій API."""
 from typing import Annotated
 import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response

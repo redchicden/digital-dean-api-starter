@@ -1,4 +1,4 @@
-"""The agreed FUNCTION-level matrix. Object checks belong in the service too."""
+"""Матриця дозволів на операції; права на конкретний об'єкт перевіряє сервіс."""
 from enum import StrEnum
 from .models import Role
 
@@ -45,7 +45,7 @@ class Conflict(Exception):
 
 
 def role_allows(role: Role, action: Action) -> bool:
-    """Exact allowlist; admin is NOT a superuser; unknown -> False."""
+    """Перевірити точний список дозволів; невідомі значення заборонити."""
     try:
         normalized_role = Role(role)
         normalized_action = Action(action)

@@ -1,4 +1,4 @@
-"""Additive, atomic migration from the completed practice 5 database."""
+"""Атомарна адитивна міграція бази даних завершеної практичної роботи №5."""
 from pathlib import Path
 import sqlite3
 
@@ -129,7 +129,7 @@ def _require_index(connection: sqlite3.Connection, name: str, table: str,
 
 
 def migrate_database(path: Path = DB_PATH) -> None:
-    """Validate practice 5 data, then atomically add practice 6 relationships."""
+    """Перевірити дані ПР5 та атомарно додати зв'язки, потрібні для ПР6."""
     with open_database(Path(path)) as connection:
         with write_transaction(connection):
             _validate_source(connection)
@@ -150,4 +150,4 @@ def migrate_database(path: Path = DB_PATH) -> None:
 
 if __name__ == "__main__":
     migrate_database()
-    print("Practical 6 migration completed")
+    print("Міграцію практичної роботи №6 завершено")

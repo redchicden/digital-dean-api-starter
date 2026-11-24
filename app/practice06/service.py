@@ -1,4 +1,4 @@
-"""Role-aware service with current authorization and object checks in SQL transactions."""
+"""Сервіс із перевіркою актуальних ролей і доступу до ресурсів у транзакціях."""
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
@@ -17,7 +17,7 @@ from .policy import (
 
 @contextmanager
 def _read_transaction(connection: sqlite3.Connection):
-    """Keep authorization and scoped reads in one SQLite snapshot."""
+    """Виконати авторизацію та читання в одному знімку SQLite."""
     connection.execute("BEGIN")
     try:
         yield connection
@@ -98,7 +98,7 @@ class DeanService:
             raise Conflict
 
     def authenticate(self, login: str, password: str) -> int:
-        """Verify the existing P5 password profile and require active status."""
+        """Перевірити профіль пароля ПР5 та вимагати активний статус."""
         with open_database(self.database_path) as connection, _read_transaction(connection):
             row = connection.execute(
                 'SELECT id, password, salt, status_id FROM "user" WHERE login = ?', (login,)
@@ -143,7 +143,7 @@ class DeanService:
             return _public_user(row)
 
     def create_user(self, actor_id: int, data: UserCreate) -> UserPublic:
-        # PBKDF2 is deliberately computed before acquiring the SQLite write lock.
+        # Обчислюємо PBKDF2 до отримання блокування запису SQLite.
         record, salt = make_password_record(data.password.get_secret_value())
         try:
             with open_database(self.database_path) as connection, write_transaction(connection):

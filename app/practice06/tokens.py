@@ -1,4 +1,4 @@
-"""Student JWT codec. See the working isolated example, not an auth server."""
+"""Кодування та сувора перевірка JWT для локального навчального застосунку."""
 from datetime import datetime, timezone
 import re
 import secrets
@@ -15,14 +15,14 @@ _JTI_PATTERN = re.compile(r"[0-9a-f]{32}\Z")
 
 
 class BadToken(ValueError):
-    """Never expose the original library error or token to HTTP clients."""
+    """Не передавати клієнтам початкову помилку бібліотеки або сам токен."""
 
 
 def issue_access_token(user_id: int, settings: SecuritySettings) -> str:
-    """HS256; typ JWT; sub canonical positive decimal string; UTC integer dates.
+    """Створити токен HS256 із канонічним sub та цілими датами UTC.
 
-    iat=nbf=now, exp=now+900, random 32-lowercase-hex jti, token_use=access.
-    Only REQUIRED payload fields, fixed issuer/audience, no password or role.
+    iat=nbf=now, exp=now+900, випадковий 32-символьний hex jti,
+    token_use=access. Лише обов'язкові поля, без пароля чи ролі.
     """
     if (type(user_id) is not int or user_id < 1 or user_id > _SQLITE_INTEGER_MAX
             or type(settings) is not SecuritySettings):
@@ -46,13 +46,11 @@ def issue_access_token(user_id: int, settings: SecuritySettings) -> str:
 
 
 def read_access_token(token: str, settings: SecuritySettings) -> int:
-    """Return verified user id or raise BadToken.
+    """Повернути перевірений ID користувача або підняти BadToken.
 
-    Max4096 chars; only HS256, typ JWT and no other header keys. Verify MAC,
-    required claims and fixed issuer/audience. Strict integer NumericDates,
-    iat=nbf, exp-iat=900, no leeway. Canonical sub in SQLite positive-id range,
-    jti exactly32 lowercase hex and token_use=access. Reject extra claims.
-    Never select key/algorithm from untrusted header or disable verification.
+    Максимум 4096 символів; лише HS256 і заголовок typ=JWT без зайвих полів.
+    Перевіряються MAC, обов'язкові claims, issuer та audience, цілі дати,
+    iat=nbf, exp-iat=900, канонічний SQLite ID, формат jti та token_use.
     """
     try:
         if type(token) is not str or not token or len(token) > MAX_TOKEN_CHARS:

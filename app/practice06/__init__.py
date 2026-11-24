@@ -1,1 +1,1 @@
-"""Practical 6 student extension of the SAME Digital Dean application."""
+"""Розширення наявного застосунку «Цифровий деканат» для практичної роботи №6."""

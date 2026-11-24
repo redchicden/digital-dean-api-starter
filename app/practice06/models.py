@@ -1,4 +1,4 @@
-"""Explicit public fields and strict write inputs; no client role/author fields."""
+"""Публічні поля та суворі вхідні моделі без ролі чи автора від клієнта."""
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal

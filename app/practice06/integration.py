@@ -1,4 +1,4 @@
-"""Fail-closed integration into the same app; never silently retain legacy routes."""
+"""Безпечне підключення ПР6 до наявного застосунку без старих маршрутів."""
 from pathlib import Path
 from fastapi import FastAPI
 from app.db.connection import DB_PATH

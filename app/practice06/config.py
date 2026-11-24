@@ -1,4 +1,4 @@
-"""Fixed local JWT profile; never provide a default signing secret."""
+"""Фіксований локальний профіль JWT без типового секретного ключа."""
 from dataclasses import dataclass, field
 from functools import lru_cache
 import os
