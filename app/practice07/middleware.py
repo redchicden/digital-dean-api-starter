@@ -75,15 +75,7 @@ class SecurityLogMiddleware:
 
                 # Статусні події належать цій межі HTTP; тіло й заголовки не читаються.
                 if not failed and safe_status is not None:
-                    if safe_status == 401:
-                        kind = "auth.login_failed" if route == "/api/v1/auth/login" else "auth.token_rejected"
-                        safe_emit(request.sink, Event(
-                            kind, "denied", request_id=request.request_id,
-                            actor_id=request.actor_id, role=request.role,
-                            session_ref=request.session_ref, method=method,
-                            route=route, status=safe_status,
-                        ))
-                    elif safe_status in (403, 404):
+                    if safe_status in (403, 404):
                         safe_emit(request.sink, Event(
                             "access.denied", "denied", request_id=request.request_id,
                             actor_id=request.actor_id, role=request.role,

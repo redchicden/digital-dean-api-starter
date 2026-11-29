@@ -12,7 +12,19 @@ from .models import (
 )
 from .policy import Action, AuthenticationRequired, Forbidden, NotFound, Conflict, role_allows
 from .service import DeanService
-from .tokens import BadToken, issue_access_token, read_access_token
+from .tokens import BadToken, issue_access_token
+from app.practice07.context import CURRENT, require_context
+from app.practice07.events import Event
+from app.practice07.filelog import safe_emit
+from app.practice07.hooks import (
+    bind_identity, bind_login, emit_domain, verified_access_context,
+)
+
+
+def _emit_request_event(event: str, outcome: str) -> None:
+    """ПР7-журналювання активне лише в застосунку з middleware ПР7."""
+    if CURRENT.get() is not None:
+        emit_domain(event, outcome)
 
 router = APIRouter(prefix="/api/v1", route_class=SensitiveRoute)
 bearer = HTTPBearer(auto_error=False)
@@ -34,6 +46,16 @@ def invoke(operation):
     except Conflict:
         raise HTTPException(409, "operation conflicts with current state") from None
     except sqlite3.Error:
+        try:
+            context = require_context()
+            if context.sink is not None:
+                safe_emit(context.sink, Event(
+                    "database.failed", "failure", request_id=context.request_id,
+                    actor_id=context.actor_id, role=context.role,
+                    session_ref=context.session_ref,
+                ))
+        except RuntimeError:
+            pass
         raise HTTPException(500, "database unavailable") from None
 
 
@@ -57,12 +79,22 @@ def authentication_error() -> HTTPException:
 
 def current_actor(credentials: Credentials, settings: Settings, service: Service) -> Principal:
     if credentials is None or credentials.scheme.lower() != "bearer":
+        _emit_request_event("auth.token_rejected", "denied")
         raise authentication_error()
     try:
-        user_id = read_access_token(credentials.credentials, settings)
+        user_id, session_ref = verified_access_context(credentials.credentials, settings)
     except BadToken:
+        _emit_request_event("auth.token_rejected", "denied")
         raise authentication_error() from None
-    return invoke(lambda: service.principal(user_id))
+    try:
+        principal = invoke(lambda: service.principal(user_id))
+    except HTTPException as error:
+        if error.status_code == 401:
+            _emit_request_event("auth.token_rejected", "denied")
+        raise
+    if CURRENT.get() is not None:
+        bind_identity(principal, session_ref)
+    return principal
 
 
 Actor = Annotated[Principal, Depends(current_actor)]
@@ -78,10 +110,22 @@ def permitted(action: Action):
 
 @router.post("/auth/login", response_model=TokenResponse, tags=["auth"])
 def login(data: LoginRequest, response: Response, service: Service, settings: Settings):
-    user_id = invoke(lambda: service.authenticate(data.login, data.password.get_secret_value()))
+    try:
+        user_id = invoke(lambda: service.authenticate(
+            data.login, data.password.get_secret_value()))
+    except HTTPException as error:
+        if error.status_code == 401:
+            _emit_request_event("auth.login_failed", "failure")
+        raise
+    token = issue_access_token(user_id, settings)
+    _, session_ref = verified_access_context(token, settings)
+    if CURRENT.get() is not None:
+        bind_login(user_id, session_ref)
+        emit_domain("auth.login_succeeded", "success")
+        emit_domain("auth.token_issued", "success")
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
-    return TokenResponse(access_token=issue_access_token(user_id, settings))
+    return TokenResponse(access_token=token)
 
 
 @router.get("/auth/me", response_model=Me, tags=["auth"])

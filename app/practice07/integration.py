@@ -35,6 +35,8 @@ def install_practice07(app: FastAPI, *, log_settings: LogSettings | None = None,
     async def lifespan(application):
         started = False
         try:
+            if (sink is None and application.state.practice07_sink.closed):
+                application.state.practice07_sink = EventSink(selected_settings)
             async with previous_lifespan(application):
                 if not safe_emit(application.state.practice07_sink,
                                  Event("app.started", "success")):
