@@ -7,6 +7,14 @@ htmlcov/
 .idea/
 .vscode/
 .DS_Store
-.env
+.env*
 *.pem
 *.key
+*.secret
+*.token
+*.jwt
+*.log
+*.sqlite*
+*.db
+var/logs/
+postman/*environment*.json

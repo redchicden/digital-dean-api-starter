@@ -1,6 +1,7 @@
 """Actual P6 app extended by P7; logs and history agree without new privileges."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import sqlite3
 import pytest
 from app.db.connection import open_database
 from app.practice07.context import CURRENT
@@ -72,6 +73,22 @@ def test_noop_api_has_no_audit_row(p07_lab):
                         headers=headers(p07_lab,'teacher_a'),json={'grade':80})
     assert result.status_code==200 and rows(path)==[]
     assert any(x['event']=='grade.unchanged' and x['request_id']==result.headers['x-request-id'] for x in events(logs))
+
+
+def test_missing_request_context_cannot_bypass_grade_audit(p07_db):
+    """The integrated service fails closed if a grade write lacks P7 context."""
+    from app.practice06.service import DeanService
+    from app.practice06.models import GradeChange
+
+    path,ids=p07_db
+    service=DeanService(path)
+    assert CURRENT.get() is None
+    with pytest.raises(sqlite3.OperationalError,match='no such function'):
+        service.update_grade(ids['teacher_a'],11,ids['student_a'],GradeChange(grade=81))
+    with open_database(path) as con:
+        grade=con.execute('SELECT grade FROM grade WHERE course_id=11 AND student_id=?',
+                          (ids['student_a'],)).fetchone()[0]
+    assert grade==80 and rows(path)==[]
 
 
 @pytest.mark.parametrize('login,route,count',[
