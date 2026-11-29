@@ -1,10 +1,13 @@
 """Student formatting/emission task with provided safe handler infrastructure."""
 import logging
 from logging.handlers import RotatingFileHandler
+import json
 import sys
+from dataclasses import fields
 from threading import RLock
 from uuid import uuid4
 from .events import Event
+from .events import EVENT_LEVELS
 from .settings import LogSettings
 
 SAFE_FAILURE = "security log write failed\n"
@@ -27,7 +30,14 @@ class JsonLineFormatter(logging.Formatter):
         repr(record), request bodies, headers, query strings or arbitrary extra.
         JSON encoding escapes CR/LF; do not build JSON by concatenating strings.
         """
-        raise NotImplementedError("TODO: allowlisted structured JSON formatter")
+        event = getattr(record, "security_event", None)
+        if not isinstance(event, Event):
+            raise ValueError("validated security event required")
+        value = {field.name: getattr(event, field.name) for field in fields(Event)}
+        value["level"] = EVENT_LEVELS[event.event]
+        return json.dumps(
+            value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        )
 
 
 class SafeRotatingHandler(RotatingFileHandler):
@@ -39,6 +49,11 @@ class SafeRotatingHandler(RotatingFileHandler):
     def handleError(self, record):
         self.failures += 1
         report_failure()
+
+    def emit(self, record):
+        # Один обробник серіалізує ротацію та запис у межах процесу.
+        with self.lock:
+            super().emit(record)
 
 
 class EventSink:
@@ -60,14 +75,33 @@ class EventSink:
         Reject non-Event objects. No secrets in exception reporting. A closed
         sink returns False, never reopens or silently claims success.
         """
-        raise NotImplementedError("TODO: safe bounded event emission")
+        if not isinstance(event, Event):
+            return False
+        with self.lock:
+            if self.closed:
+                return False
+            failures = self.handler.failures
+            try:
+                self.logger.log(
+                    getattr(logging, EVENT_LEVELS[event.event]),
+                    "",
+                    extra={"security_event": event},
+                )
+            except Exception:
+                # Не розкривати дані винятку стороннього обробника журналу.
+                self.handler.failures += 1
+                report_failure()
+            return self.handler.failures == failures
 
     def close(self) -> None:
         with self.lock:
             if not self.closed:
                 self.closed = True
                 self.logger.removeHandler(self.handler)
-                self.handler.close()
+                try:
+                    self.handler.close()
+                except Exception:
+                    report_failure()
 
 
 def safe_emit(sink: EventSink, event: Event) -> bool:
