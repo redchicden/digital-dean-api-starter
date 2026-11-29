@@ -1,8 +1,10 @@
 """Student task: local read-only inspection, no HTTP access or write connection."""
 import argparse
 import json
+import sqlite3
 from pathlib import Path
 from app.db.connection import DB_PATH
+from .events import canonical_request_id
 
 
 def read_history(path: Path, *, request_id: str | None = None, limit: int = 100) -> list[dict]:
@@ -14,7 +16,30 @@ def read_history(path: Path, *, request_id: str | None = None, limit: int = 100)
     Missing DB must fail without creating it. No plaintext SQL construction,
     autocommit writes, real credentials or local-path exception disclosure.
     """
-    raise NotImplementedError("TODO: read-only parameterized audit inspection")
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    if request_id is not None and not canonical_request_id(request_id):
+        raise ValueError("invalid request id")
+    uri = Path(path).resolve().as_uri() + "?mode=ro"
+    with sqlite3.connect(uri, uri=True) as connection:
+        connection.row_factory = sqlite3.Row
+        if request_id is None:
+            found = connection.execute(
+                "SELECT id,actor_id,occurred_at,operation,request_id,old_values,new_values "
+                "FROM grade_audit ORDER BY id LIMIT ?", (limit,)
+            ).fetchall()
+        else:
+            found = connection.execute(
+                "SELECT id,actor_id,occurred_at,operation,request_id,old_values,new_values "
+                "FROM grade_audit WHERE request_id=? ORDER BY id LIMIT ?", (request_id, limit)
+            ).fetchall()
+    result = []
+    for row in found:
+        item = dict(row)
+        for field in ("old_values", "new_values"):
+            item[field] = None if item[field] is None else json.loads(item[field])
+        result.append(item)
+    return result
 
 
 def main():
