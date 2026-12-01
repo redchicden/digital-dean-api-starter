@@ -25,7 +25,7 @@
 
   <rect x="72" y="142" width="235" height="74" rx="8" class="implemented"/>
   <text x="189" y="171" text-anchor="middle" class="head">Локальний клієнт</text>
-  <text x="189" y="196" text-anchor="middle" class="body">Postman / Newman · синтетичні дані</text>
+  <text x="189" y="196" text-anchor="middle" class="body" style="font-size:12px">Postman / Newman · синтетичні дані</text>
 
   <rect x="365" y="134" width="525" height="106" rx="8" class="implemented"/>
   <text x="627" y="165" text-anchor="middle" class="head">ASGI межа та журналювання ПР7</text>
@@ -90,8 +90,8 @@
   <text x="1172" y="528" text-anchor="middle" class="body">окремі права · цілісність · утримання</text>
 
   <rect x="1020" y="581" width="305" height="86" rx="8" class="planned"/>
-  <text x="1172" y="615" text-anchor="middle" class="head">Резервування та відновлення</text>
-  <text x="1172" y="641" text-anchor="middle" class="body">зашифрована копія · перевірка відновлення</text>
+  <text x="1172" y="615" text-anchor="middle" class="head" style="font-size:16px">Резервування та відновлення</text>
+  <text x="1172" y="641" text-anchor="middle" class="body" style="font-size:12px">зашифрована копія · перевірка відновлення</text>
 
   <line x1="42" y1="756" x2="90" y2="756" class="plainline"/>
   <text x="101" y="761" class="small">суцільна рамка — реалізовано та перевірено в навчальному контурі</text>
