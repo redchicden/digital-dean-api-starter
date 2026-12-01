@@ -72,6 +72,20 @@ def test_environment_is_strict(monkeypatch, value):
         get_limit_settings()
 
 
+@pytest.mark.parametrize("value", ["0", "-1", "60.0", " 60", "060", "3601", "1e2"])
+def test_window_environment_is_strict(monkeypatch, value):
+    monkeypatch.setenv("DEAN_LOGIN_WINDOW_SECONDS", value)
+    with pytest.raises(ValueError):
+        get_limit_settings()
+
+
+@pytest.mark.parametrize("value", ["01", "+1", "1.0", "1001", "10000"])
+def test_attempt_environment_rejects_noncanonical_or_out_of_range(monkeypatch, value):
+    monkeypatch.setenv("DEAN_LOGIN_MAX_ATTEMPTS", value)
+    with pytest.raises(ValueError):
+        get_limit_settings()
+
+
 def test_environment_defaults_and_valid_override(monkeypatch):
     for key in ("DEAN_LOGIN_MAX_ATTEMPTS", "DEAN_LOGIN_WINDOW_SECONDS"):
         monkeypatch.delenv(key, raising=False)
@@ -83,6 +97,13 @@ def test_environment_defaults_and_valid_override(monkeypatch):
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1, True, "1"])
 def test_bad_clock_is_not_a_reset(value):
+    limiter = FixedWindowLimiter(LimitSettings(1, 10), lambda: value)
+    with pytest.raises(ValueError):
+        limiter.admit()
+
+
+@pytest.mark.parametrize("value", [float("-inf"), -0.1, None, False, "0"])
+def test_other_invalid_clock_values_are_rejected(value):
     limiter = FixedWindowLimiter(LimitSettings(1, 10), lambda: value)
     with pytest.raises(ValueError):
         limiter.admit()

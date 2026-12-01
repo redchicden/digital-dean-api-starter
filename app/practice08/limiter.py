@@ -1,5 +1,6 @@
 """Student task: atomic constant-state admission window, before authentication."""
 from dataclasses import dataclass
+from math import ceil, isfinite
 from threading import RLock
 from time import monotonic
 from typing import Callable
@@ -31,13 +32,23 @@ class FixedWindowLimiter:
         self._used = 0
 
     def admit(self) -> Decision:
-        """TODO under one lock: read/check clock, renew expired window, decide.
+        """Атомарно перевірити квоту у фіксованому вікні."""
+        with self._lock:
+            now = self.clock()
+            if (type(now) not in (int, float) or not isfinite(now)
+                    or now < 0):
+                raise ValueError("clock must return a finite nonnegative number")
+            if self._last is not None and now < self._last:
+                raise ValueError("monotonic clock moved backwards")
+            self._last = now
 
-        Clock is finite nonnegative int/float, never bool; backward time raises
-        ValueError without resetting the policy. The first allowed call starts
-        [start,start+T). First N calls allowed; others denied with ceil(remaining)
-        at least1. Rejected calls neither increase _used nor move _started.
-        No sleep, body/login/IP storage, database, callbacks, or public reset.
-        State belongs to this object, shared by all matched requests in ONE app.
-        """
-        raise NotImplementedError("TODO: atomic fixed admission window")
+            if self._started is None or now >= self._started + self.settings.window_seconds:
+                self._started = now
+                self._used = 0
+
+            if self._used < self.settings.max_attempts:
+                self._used += 1
+                return Decision(True)
+
+            remaining = self._started + self.settings.window_seconds - now
+            return Decision(False, max(1, ceil(remaining)))

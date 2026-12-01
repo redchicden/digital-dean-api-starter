@@ -13,7 +13,11 @@ def register_limit_event() -> None:
     Preserve all old entries, Event validation and formatter. No runtime monkey
     patch of Event.__post_init__, no arbitrary **extra or free-form payload.
     """
-    raise NotImplementedError("TODO: extend the validated event catalog")
+    current = EVENT_LEVELS.get(LIMIT_EVENT)
+    if current is None:
+        EVENT_LEVELS[LIMIT_EVENT] = "WARNING"
+    elif current != "WARNING":
+        raise RuntimeError("conflicting login limit event level")
 
 
 def emit_limit_event() -> bool:
