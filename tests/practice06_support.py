@@ -13,6 +13,10 @@ from app.practice06.config import SecuritySettings
 from app.practice06.migration import migrate_database
 from app.practice06.models import Role
 from app.practice06.service import DeanService
+from app.practice07.filelog import EventSink
+from app.practice07.settings import LogSettings
+from app.practice08.limiter import FixedWindowLimiter
+from app.practice08.settings import LimitSettings
 
 PASSWORD = "Learning only 06!"
 ACCOUNTS = {"admin": Role.ADMIN, "manager": Role.MANAGER,
@@ -61,6 +65,11 @@ def p06_lab(tmp_path, monkeypatch, p06_seed, p06_settings):
     monkeypatch.setenv("DEAN_JWT_SECRET_HEX", p06_settings.key.hex())
     # The student's actual existing application must be integrated, not a replacement test app.
     app = importlib.import_module("app.main").app
+    previous_limiter = app.state.practice08_limiter
+    previous_sink = app.state.practice07_sink
+    previous_sink.close()
+    app.state.practice08_limiter = FixedWindowLimiter(LimitSettings(1000, 3600))
+    app.state.practice07_sink = EventSink(LogSettings(tmp_path / "logs" / "security.jsonl"))
     from app.practice06.router import get_service, get_security_settings
     app.dependency_overrides[get_service] = lambda: DeanService(path)
     app.dependency_overrides[get_security_settings] = lambda: p06_settings
@@ -70,6 +79,9 @@ def p06_lab(tmp_path, monkeypatch, p06_seed, p06_settings):
     finally:
         app.dependency_overrides.pop(get_service, None)
         app.dependency_overrides.pop(get_security_settings, None)
+        app.state.practice07_sink.close()
+        app.state.practice07_sink = previous_sink
+        app.state.practice08_limiter = previous_limiter
 
 
 def headers(lab, login):

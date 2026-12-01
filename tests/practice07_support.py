@@ -10,6 +10,8 @@ from app.practice07.audit import migrate_database
 from app.practice07.context import AuditContext
 from app.practice07.filelog import EventSink
 from app.practice07.settings import LogSettings
+from app.practice08.limiter import FixedWindowLimiter
+from app.practice08.settings import LimitSettings
 from uuid import uuid4
 
 
@@ -43,8 +45,11 @@ def p07_lab(tmp_path,monkeypatch,p07_db,p06_settings):
     monkeypatch.setenv('DEAN_SECURITY_LOG_PATH',str(log_path))
     app=importlib.import_module('app.main').app
     assert getattr(app.state,'practice07_installed',False),'integrate the actual existing app'
+    previous_limiter=app.state.practice08_limiter
+    previous_sink=app.state.practice07_sink
+    previous_sink.close()
+    app.state.practice08_limiter=FixedWindowLimiter(LimitSettings(1000,3600))
     from app.practice06.router import get_service,get_security_settings
-    app.state.practice07_sink.close()
     app.state.practice07_sink=EventSink(LogSettings(log_path))
     app.dependency_overrides[get_service]=lambda:DeanService(path)
     app.dependency_overrides[get_security_settings]=lambda:p06_settings
@@ -55,6 +60,8 @@ def p07_lab(tmp_path,monkeypatch,p07_db,p06_settings):
         app.dependency_overrides.pop(get_service,None)
         app.dependency_overrides.pop(get_security_settings,None)
         app.state.practice07_sink.close()
+        app.state.practice07_sink=previous_sink
+        app.state.practice08_limiter=previous_limiter
 
 
 def headers(lab,login):
