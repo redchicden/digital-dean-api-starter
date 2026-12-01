@@ -5,8 +5,10 @@ import json
 from types import SimpleNamespace
 import pytest
 from app.db.connection import open_database
+from app.practice06.tokens import issue_access_token
 from app.practice07.events import canonical_request_id
 from app.practice07.context import CURRENT, new_request_context
+from app.practice07.middleware import SecurityLogMiddleware
 from app.practice08.middleware import LoginThrottleMiddleware, LIMIT_DETAIL
 from app.practice08.integration import install_practice08
 from app.practice08.limiter import FixedWindowLimiter
@@ -63,18 +65,100 @@ def test_headers_and_alternate_login_do_not_create_quota(p08_lab):
 
 def test_logs_correlate_without_fake_authentication(p08_lab):
     lab = p08_lab; exhaust(lab)
+    before = events(lab.prior[4])
+    token = issue_access_token(lab.prior[2]["teacher_a"], lab.prior[3])
     result = login(lab, "SECRET_LOGIN_08", "SECRET_PASSWORD_08",
-                   headers={"Authorization": "Bearer SECRET_TOKEN_08"})
-    found = [e for e in events(lab.prior[4])
+                   headers={"Authorization": "Bearer " + token})
+    after = events(lab.prior[4])
+    added = after[len(before):]
+    assert len(added) == 2
+    assert {e["event"] for e in added} == {"auth.login_limited", "http.completed"}
+    assert all(e["request_id"] == result.headers["X-Request-ID"] for e in added)
+    found = [e for e in after
              if e["request_id"] == result.headers["X-Request-ID"]]
-    assert len([e for e in found if e["event"] == "auth.login_limited"]) == 1
-    assert len([e for e in found if e["event"] == "http.completed"]) == 1
-    assert all(e["route"] == LOGIN_PATH and e["status"] == 429 for e in found)
+    limited = [e for e in found if e["event"] == "auth.login_limited"]
+    completed = [e for e in found if e["event"] == "http.completed"]
+    assert len(limited) == len(completed) == 1
+    assert limited[0]["level"] == "WARNING"
+    assert limited[0]["outcome"] == "denied"
+    assert limited[0]["action"] == "login.limit"
+    assert limited[0]["method"] == "POST"
+    assert limited[0]["route"] == LOGIN_PATH and limited[0]["status"] == 429
+    assert completed[0]["status"] == 429 and completed[0]["route"] == LOGIN_PATH
     assert all(e["actor_id"] is e["role"] is e["session_ref"] is None for e in found)
     assert not any(e["event"] in {"auth.login_failed", "auth.token_issued"} for e in found)
-    assert not any(value in lab.prior[4].read_text() for value in
-                   ("SECRET_LOGIN_08", "SECRET_PASSWORD_08", "SECRET_TOKEN_08"))
+    assert not any(value in lab.prior[4].read_text() for value in (
+        "SECRET_LOGIN_08", "SECRET_PASSWORD_08", token,
+        lab.prior[3].key.hex(),
+    ))
     assert CURRENT.get() is None
+
+
+def test_rate_limited_request_never_calls_password_service(p08_lab, monkeypatch):
+    lab = p08_lab; exhaust(lab)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("перевірка пароля не має запускатися для 429")
+    monkeypatch.setattr(lab.app.state.practice06_service, "authenticate", forbidden)
+    result = login(lab, "SECRET_LOGIN_NO_AUTH", "SECRET_PASSWORD_NO_AUTH")
+    assert result.status_code == 429
+
+
+def test_file_write_failure_does_not_allow_limited_login(p08_lab):
+    lab = p08_lab; exhaust(lab)
+    handler = lab.app.state.practice07_sink.handler
+    original_stream = handler.stream
+
+    class НесправнийПотік:
+        def tell(self):
+            return 0
+
+        def write(self, _):
+            raise OSError("синтетична відмова запису")
+
+        def flush(self):
+            pass
+
+    handler.stream = НесправнийПотік()
+    try:
+        result = login(lab, "SECRET_LOGIN_LOG_FAILURE", "SECRET_PASSWORD_LOG_FAILURE")
+    finally:
+        handler.stream = original_stream
+    assert result.status_code == 429
+    assert result.json() == {"detail": LIMIT_DETAIL}
+
+
+def test_query_raw_path_and_headers_are_not_logged(p08_lab):
+    lab = p08_lab; exhaust(lab)
+    token = issue_access_token(lab.prior[2]["teacher_a"], lab.prior[3])
+    secrets = (
+        "SECRET_QUERY_08", "SECRET_RAW_PATH_08", token,
+        "SECRET_FORWARDED_08", "SECRET_XFF_08", "SECRET_REQUEST_ID_08",
+    )
+    limiter_app = LoginThrottleMiddleware(
+        lambda *_: (_ for _ in ()).throw(AssertionError("downstream має бути відхилено")),
+        lambda: lab.limiter,
+    )
+    app = SecurityLogMiddleware(limiter_app, lambda: lab.app.state.practice07_sink)
+    scope = {
+        "type": "http", "method": "POST", "path": LOGIN_PATH,
+        "raw_path": b"/api/v1/auth/login/SECRET_RAW_PATH_08",
+        "query_string": b"value=SECRET_QUERY_08",
+        "headers": [
+            (b"authorization", ("Bearer " + token).encode("ascii")),
+            (b"forwarded", b"SECRET_FORWARDED_08"),
+            (b"x-forwarded-for", b"SECRET_XFF_08"),
+            (b"x-request-id", b"SECRET_REQUEST_ID_08"),
+        ],
+    }
+    messages = []
+    async def receive():
+        raise AssertionError("тіло відхиленого запиту не читається")
+    async def send(message):
+        messages.append(message)
+    asyncio.run(app(scope, receive, send))
+    assert next(m["status"] for m in messages if m["type"] == "http.response.start") == 429
+    log_text = lab.prior[4].read_text(encoding="utf-8")
+    assert not any(secret in log_text for secret in secrets)
 
 
 def test_no_user_status_or_grade_history_changes_on_rejection(p08_lab):
