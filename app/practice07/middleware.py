@@ -3,6 +3,7 @@ from time import perf_counter
 from .context import CURRENT, new_request_context
 from .events import Event
 from .filelog import safe_emit
+from app.practice08.settings import LOGIN_PATH
 
 
 class SecurityLogMiddleware:
@@ -56,7 +57,10 @@ class SecurityLogMiddleware:
             raise
         finally:
             elapsed = max(0.0, (perf_counter() - started) * 1000.0)
-            route = getattr(scope.get("route"), "path", "<unmatched>")
+            if scope.get("practice08_route_template") == LOGIN_PATH:
+                route = LOGIN_PATH
+            else:
+                route = getattr(scope.get("route"), "path", "<unmatched>")
             if not isinstance(route, str) or len(route) > 256:
                 route = "<unmatched>"
             method = scope.get("method")
