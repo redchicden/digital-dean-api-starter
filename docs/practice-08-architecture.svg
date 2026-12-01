@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="840" viewBox="0 0 1400 840" role="img" aria-labelledby="title desc">
+  <title id="title">Архітектура digital-dean-api: реалізовано та заплановано</title>
+  <desc id="desc">Чорно-біла схема локального API, його контролів, сховищ і відокремлених майбутніх удосконалень.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 z" fill="#000"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #000; }
+      .title { font-size: 25px; font-weight: 700; }
+      .head { font-size: 18px; font-weight: 700; }
+      .body { font-size: 15px; }
+      .small { font-size: 13px; }
+      .implemented { fill: #fff; stroke: #000; stroke-width: 2.2; }
+      .planned { fill: #fff; stroke: #000; stroke-width: 2; stroke-dasharray: 9 6; }
+      .line { stroke: #000; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .plainline { stroke: #000; stroke-width: 1.6; fill: none; }
+      .rule { stroke: #000; stroke-width: 1; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1400" height="840" fill="#fff"/>
+  <text x="40" y="48" class="title">Digital Dean API 0.8.0 · фактична локальна архітектура та окремий план</text>
+  <rect x="40" y="72" width="910" height="646" rx="12" class="implemented"/>
+  <text x="62" y="105" class="head">РЕАЛІЗОВАНО · один процес, один worker · 127.0.0.1</text>
+
+  <rect x="72" y="142" width="235" height="74" rx="8" class="implemented"/>
+  <text x="189" y="171" text-anchor="middle" class="head">Локальний клієнт</text>
+  <text x="189" y="196" text-anchor="middle" class="body">Postman / Newman · синтетичні дані</text>
+
+  <rect x="365" y="134" width="525" height="106" rx="8" class="implemented"/>
+  <text x="627" y="165" text-anchor="middle" class="head">ASGI межа та журналювання ПР7</text>
+  <text x="627" y="190" text-anchor="middle" class="body">серверний UUID4 · безпечний контекст · http.completed</text>
+  <text x="627" y="215" text-anchor="middle" class="body">маршрут-шаблон · без тіл, токенів, IP та заголовків клієнта</text>
+  <path d="M307 179 H360" class="line"/>
+
+  <rect x="365" y="280" width="525" height="98" rx="8" class="implemented"/>
+  <text x="627" y="312" text-anchor="middle" class="head">LoginThrottleMiddleware · N=5 / T=60 с</text>
+  <text x="627" y="338" text-anchor="middle" class="body">до читання тіла та перевірки пароля · монотонний годинник</text>
+  <text x="627" y="362" text-anchor="middle" class="body">429 · Retry-After · no-store · auth.login_limited</text>
+  <path d="M627 241 V275" class="line"/>
+
+  <rect x="365" y="418" width="525" height="116" rx="8" class="implemented"/>
+  <text x="627" y="450" text-anchor="middle" class="head">API ПР6 · автентифікація та RBAC</text>
+  <text x="627" y="477" text-anchor="middle" class="body">перевірка JWT і поточних статусу/ролі · предметні права</text>
+  <text x="627" y="503" text-anchor="middle" class="body">параметризований SQL · викладач змінює лише власні оцінки</text>
+  <path d="M627 379 V413" class="line"/>
+
+  <rect x="365" y="575" width="242" height="106" rx="8" class="implemented"/>
+  <text x="486" y="607" text-anchor="middle" class="head">SQLite</text>
+  <text x="486" y="633" text-anchor="middle" class="body">користувачі · ролі · оцінки</text>
+  <text x="486" y="657" text-anchor="middle" class="body">grade_audit · транзакції</text>
+  <path d="M545 535 V570" class="line"/>
+
+  <rect x="648" y="575" width="242" height="106" rx="8" class="implemented"/>
+  <text x="769" y="607" text-anchor="middle" class="head">Локальні секрети</text>
+  <text x="769" y="633" text-anchor="middle" class="body">JWT-ключ · середовище процесу</text>
+  <text x="769" y="657" text-anchor="middle" class="body">PBKDF2 · токен 15 хв</text>
+  <path d="M710 535 V570" class="line"/>
+
+  <rect x="72" y="292" width="235" height="116" rx="8" class="implemented"/>
+  <text x="189" y="324" text-anchor="middle" class="head">JSONL безпеки</text>
+  <text x="189" y="351" text-anchor="middle" class="body">локальний файл з ротацією</text>
+  <text x="189" y="377" text-anchor="middle" class="body">схема подій allowlist</text>
+  <path d="M365 221 C324 221 326 350 312 350" class="line"/>
+
+  <rect x="72" y="458" width="235" height="140" rx="8" class="implemented"/>
+  <text x="189" y="490" text-anchor="middle" class="head">Підтверджені докази</text>
+  <text x="189" y="517" text-anchor="middle" class="body">тести · Newman · UUID</text>
+  <text x="189" y="543" text-anchor="middle" class="body">кореляція двох подій 429</text>
+  <text x="189" y="570" text-anchor="middle" class="body">звіт без секретних даних</text>
+  <path d="M189 413 V453" class="plainline"/>
+
+  <rect x="985" y="72" width="375" height="646" rx="12" class="planned"/>
+  <text x="1008" y="105" class="head">ЗАПЛАНОВАНО · не реалізовано</text>
+
+  <rect x="1020" y="143" width="305" height="79" rx="8" class="planned"/>
+  <text x="1172" y="176" text-anchor="middle" class="head">HTTPS на довіреному вході</text>
+  <text x="1172" y="201" text-anchor="middle" class="body">сертифікат · безпечні заголовки</text>
+
+  <rect x="1020" y="249" width="305" height="79" rx="8" class="planned"/>
+  <text x="1172" y="282" text-anchor="middle" class="head">Багатофакторний вхід (MFA)</text>
+  <text x="1172" y="307" text-anchor="middle" class="body">реєстрація · відновлення · політики</text>
+
+  <rect x="1020" y="355" width="305" height="86" rx="8" class="planned"/>
+  <text x="1172" y="389" text-anchor="middle" class="head">Спільне атомарне обмеження</text>
+  <text x="1172" y="415" text-anchor="middle" class="body">узгодження квоти між процесами</text>
+
+  <rect x="1020" y="468" width="305" height="86" rx="8" class="planned"/>
+  <text x="1172" y="502" text-anchor="middle" class="head">Незалежне зберігання журналів</text>
+  <text x="1172" y="528" text-anchor="middle" class="body">окремі права · цілісність · утримання</text>
+
+  <rect x="1020" y="581" width="305" height="86" rx="8" class="planned"/>
+  <text x="1172" y="615" text-anchor="middle" class="head">Резервування та відновлення</text>
+  <text x="1172" y="641" text-anchor="middle" class="body">зашифрована копія · перевірка відновлення</text>
+
+  <line x1="42" y1="756" x2="90" y2="756" class="plainline"/>
+  <text x="101" y="761" class="small">суцільна рамка — реалізовано та перевірено в навчальному контурі</text>
+  <line x1="620" y1="756" x2="668" y2="756" stroke="#000" stroke-width="2" stroke-dasharray="9 6"/>
+  <text x="679" y="761" class="small">пунктир — заплановано, у поточному API відсутнє</text>
+  <text x="42" y="803" class="small">Локальна навчальна схема; вона не є заявою про виробниче розгортання чи сертифікацію.</text>
+</svg>
